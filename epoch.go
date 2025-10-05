@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,19 +23,25 @@ func main() {
 		return
 	}
 
-	t, err := inputToTime(value, from)
-	if err != nil {
-		fmt.Println(err)
-		return
+	if value == "-" {
+		reader := bufio.NewReader(os.Stdin)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				if err == io.EOF && len(line) > 0 {
+					eval(line, from, to)
+				}
+				return
+			} else {
+				value, _ := strings.CutSuffix(line, "\n")
+				if len(value) > 0 {
+					eval(value, from, to)
+				}
+			}
+		}
 	}
 
-	result, err := timeToOutput(*t, to)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	fmt.Println(result)
+	eval(value, from, to)
 }
 
 func printUsage() {
@@ -47,6 +56,22 @@ func printUsage() {
 	fmt.Println("- enan: epoch nanosecond, like 1720861200000000000")
 	fmt.Println("special value 'now' can be used in place of value and source unit, like: epoch now to date")
 	return
+}
+
+func eval(value string, from string, to string) {
+	t, err := inputToTime(value, from)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	res, err := timeToOutput(*t, to)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(res)
 }
 
 func extractValuesFromArgs(args []string) (string, string, string, error) {
