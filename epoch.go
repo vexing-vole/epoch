@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -8,106 +9,139 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 4 { //path + value + unit + to + unit
-		fmt.Println("expected format is: epoch <value> <unit> to <unit>")
-		fmt.Println("supported units are: date, datetime, esec, eday, emil")
-		fmt.Println("- date: yyyy-MM-dd, like 2024-07-13")
-		fmt.Println("- datetime: yyyy-MM-ddThh:mm:ssZ, as defined in RFC3339, like 2024-07-13T11:00:00+02:00")
-		fmt.Println("- eday: epoch day, like 19917")
-		fmt.Println("- esec: epoch second, like 1720861200")
-		fmt.Println("- emil: epoch millisecond, like 1720861200000")
-		fmt.Println("- enan: epoch nanosecond, like 1720861200000000000")
-		fmt.Println("special value 'now' can be used in place of value and source unit, like: epoch now to date")
+	if len(os.Args) <= 1 {
+		printUsage()
 		return
 	}
 
-	sep := 0
-	for i := 1; i < len(os.Args); i++ {
-		if os.Args[i] == "to" {
-			sep = i
-		}
-	}
-
-	if sep <= 0 || sep == len(os.Args)-1 {
-		fmt.Println("misplaced 'to'")
+	value, from, to, err := extractValuesFromArgs(os.Args[1:])
+	if err != nil {
+		fmt.Println(err)
 		return
 	}
 
-	value := os.Args[1]
-
-	if len(os.Args) > 4 {
-		for i := 2; i < sep-1; i++ {
-			value += " " + os.Args[i]
-		}
+	t, err := inputToTime(value, from)
+	if err != nil {
+		fmt.Println(err)
+		return
 	}
 
-	from := os.Args[sep-1]
-
-	to := os.Args[sep+1]
-	for i := sep + 2; i < len(os.Args); i++ {
-		to += " " + os.Args[i]
-	}
-
-	var t time.Time
-
-	if from == "now" {
-		t = time.Now()
-	} else if from == "date" {
-		temp, err := time.Parse("2006-01-02", value)
-		if err != nil {
-			fmt.Println("date could not be parsed, expected format yyyy-MM-dd")
-			return
-		}
-		t = temp
-	} else if from == "datetime" {
-		temp, err := time.Parse(time.RFC3339, value)
-		if err != nil {
-			fmt.Println("datetime could not be parsed, expected format yyyy-MM-ddThh:mm:ssZ")
-			return
-		}
-		t = temp
-	} else {
-		number, err := strconv.ParseInt(value, 10, 64)
-		if err != nil {
-			fmt.Println("missing source unit or invalid value")
-			return
-		}
-
-		switch from {
-		case "eday":
-			t = time.Unix(number*24*60*60, 0)
-		case "esec":
-			t = time.Unix(number, 0)
-		case "emil":
-			t = time.Unix(number/1000, number%1000*1000)
-		case "enan":
-			t = time.Unix(number/1000000000, number%1000000000)
-		default:
-			fmt.Println("source unit is unsupported")
-			return
-		}
-
-	}
-
-	var result string
-
-	switch to {
-	case "eday":
-		result = strconv.FormatInt(t.Unix()/(24*60*60), 10)
-	case "esec":
-		result = strconv.FormatInt(t.Unix(), 10)
-	case "emil":
-		result = strconv.FormatInt(t.UnixMilli(), 10)
-	case "enan":
-		result = strconv.FormatInt(t.UnixNano(), 10)
-	case "date":
-		result = t.UTC().Format("2006-01-02")
-	case "datetime":
-		result = t.UTC().Format(time.RFC3339)
-	default:
-		fmt.Println("destination unit is unsupported")
+	result, err := timeToOutput(*t, to)
+	if err != nil {
+		fmt.Println(err)
 		return
 	}
 
 	fmt.Println(result)
+}
+
+func printUsage() {
+	fmt.Println("expected format is: epoch <value> <unit> to <unit>")
+	fmt.Println("supported units are: date, datetime, esec, eday, emil")
+	fmt.Println("those supported units have shorthands: d, dt, es, ed, em")
+	fmt.Println("- date: yyyy-MM-dd, like 2024-07-13")
+	fmt.Println("- datetime: yyyy-MM-ddThh:mm:ssZ, as defined in RFC3339, like 2024-07-13T11:00:00+02:00")
+	fmt.Println("- eday: epoch day, like 19917")
+	fmt.Println("- esec: epoch second, like 1720861200")
+	fmt.Println("- emil: epoch millisecond, like 1720861200000")
+	fmt.Println("- enan: epoch nanosecond, like 1720861200000000000")
+	fmt.Println("special value 'now' can be used in place of value and source unit, like: epoch now to date")
+	return
+}
+
+func extractValuesFromArgs(args []string) (string, string, string, error) {
+	sep := 0
+	for i, arg := range args {
+		if arg == "to" {
+			sep = i
+		}
+	}
+
+	switch sep {
+	case 1:
+		if len(args) == 3 {
+			return args[0], "", args[2], nil
+		} else {
+			return "", "", "", errors.New("'to' in second position, expected 'epoch now to <unit>'")
+		}
+	case 2:
+		if len(args) == 4 {
+			return args[0], args[1], args[3], nil
+		} else {
+			return "", "", "", errors.New("'to' in third position, expected 'epoch <value> <unit> to <unit>'")
+		}
+	default:
+		return "", "", "", errors.New("'to' is missing or misplaced")
+	}
+}
+
+func inputToTime(value string, unit string) (*time.Time, error) {
+	if value == "now" {
+		t := time.Now()
+		return &t, nil
+	}
+
+	switch unit {
+	case "eday", "ed", "esec", "es", "emil", "em", "enan", "en":
+		return int64StringToTime(value, unit)
+	case "date", "d":
+		t, err := time.Parse("2006-01-02", value)
+		if err != nil {
+			return nil, errors.New("date could not be parsed, expected format yyyy-MM-dd")
+		} else {
+			return &t, nil
+		}
+	case "datetime", "dt":
+		t, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return nil, errors.New("datetime could not be parsed, expected format yyyy-MM-ddThh:mm:ssZ")
+		} else {
+			return &t, nil
+		}
+	default:
+		return nil, errors.New(fmt.Sprintf("input unit '%v' is not supported", unit))
+	}
+}
+
+func int64StringToTime(value string, unit string) (*time.Time, error) {
+	number, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return nil, errors.New(fmt.Sprintf("%v is an invalid value for unit %v", value, unit))
+	}
+
+	var t time.Time
+
+	switch unit {
+	case "eday":
+		t = time.Unix(number*24*60*60, 0)
+	case "esec":
+		t = time.Unix(number, 0)
+	case "emil":
+		t = time.Unix(number/1000, number%1000*1000)
+	case "enan":
+		t = time.Unix(number/1000000000, number%1000000000)
+	default:
+		return nil, errors.New(fmt.Sprintf("input unit '%v' is not supported", unit))
+	}
+
+	return &t, nil
+}
+
+func timeToOutput(t time.Time, unit string) (string, error) {
+	switch unit {
+	case "eday", "ed":
+		return strconv.FormatInt(t.Unix()/(24*60*60), 10), nil
+	case "esec", "es":
+		return strconv.FormatInt(t.Unix(), 10), nil
+	case "emil", "em":
+		return strconv.FormatInt(t.UnixMilli(), 10), nil
+	case "enan", "en":
+		return strconv.FormatInt(t.UnixNano(), 10), nil
+	case "date", "d":
+		return t.UTC().Format("2006-01-02"), nil
+	case "datetime", "dt":
+		return t.UTC().Format(time.RFC3339), nil
+	default:
+		return "", errors.New(fmt.Sprintf("destination unit '%v' is not supported", unit))
+	}
 }
