@@ -34,6 +34,7 @@ func main() {
 				return
 			} else {
 				value, _ := strings.CutSuffix(line, "\n")
+				value, _ = strings.CutSuffix(value, "\n")
 				if len(value) > 0 {
 					eval(value, from, to)
 				}
@@ -45,7 +46,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println("expected format is: epoch <value> <unit> to <unit>")
+	fmt.Println("Usage: epoch <value> <unit> to <unit>")
 	fmt.Println("supported units are: date, datetime, esec, eday, emil")
 	fmt.Println("those supported units have shorthands: d, dt, es, ed, em")
 	fmt.Println("- date: yyyy-MM-dd, like 2024-07-13")
@@ -55,6 +56,7 @@ func printUsage() {
 	fmt.Println("- emil: epoch millisecond, like 1720861200000")
 	fmt.Println("- enan: epoch nanosecond, like 1720861200000000000")
 	fmt.Println("special value 'now' can be used in place of value and source unit, like: epoch now to date")
+	fmt.Println("'-' can be used in place of value to read stdin")
 	return
 }
 
@@ -79,6 +81,7 @@ func extractValuesFromArgs(args []string) (string, string, string, error) {
 	for i, arg := range args {
 		if arg == "to" {
 			sep = i
+			break
 		}
 	}
 
